@@ -4,14 +4,14 @@ An end-to-end pipeline that simulates IoT air-quality sensors, pulls real
 readings from the OpenAQ API, cleans and loads everything into Snowflake,
 and visualizes it on a live Streamlit dashboard.
 
-**Pipeline:** Sensor Simulator + OpenAQ Fetcher → Snowflake (RAW) → ETL → Snowflake (CLEAN / ANALYTICS) → Streamlit Dashboard
+**Pipeline:** IoT Simulator + OpenAQ Fetcher → CSV/Snowflake (RAW) → ETL → Snowflake (CLEAN / ANALYTICS) → Streamlit Dashboard
 
 ---
 
 ## 1. Prerequisites
 
 - Python 3.10+
-- A Snowflake account (trial account is fine) with a user that can create databases/warehouses
+- A Snowflake account with a user that can create databases/warehouses
 - A free OpenAQ API key: https://explore.openaq.org/register
 
 ---
@@ -19,19 +19,18 @@ and visualizes it on a live Streamlit dashboard.
 ## 2. Project structure
 
 ```
-smart-city-aqi/
-├── simulator/
-│   └── sensor_simulator.py     # generates fake sensor readings
-├── openaq_fetcher/
-│   └── fetch_openaq.py         # pulls real readings from OpenAQ
-├── etl/
-│   └── etl_pipeline.py         # RAW -> CLEAN -> ANALYTICS
-├── sql/
-│   └── snowflake_schema.sql    # all databases/schemas/tables
-├── dashboard/
-│   └── dashboard.py            # Streamlit dashboard
+Airquality/
+├── config/                  # Airflow/project config (if used)
+├── screenshots/             # screenshots + demo video for submission
+├── iot_simulator.py         # generates fake sensor readings -> Snowflake
+├── openaq_fetcher.py        # pulls real readings from OpenAQ -> openaq_readings.csv
+├── openaq_loader.py         # loads openaq_readings.csv -> Snowflake RAW.OPENAQ_RAW
+├── etl_pipeline.py          # RAW -> CLEAN -> ANALYTICS
+├── dashboard.py             # Streamlit dashboard
+├── snowflake_schema.sql     # all databases/schemas/tables
+├── test_connection.py       # quick Snowflake connectivity check
 ├── requirements.txt
-├── .env.example
+├── .env                     # your own credentials (never committed)
 └── README.md
 ```
 
@@ -42,69 +41,68 @@ smart-city-aqi/
 ### Step 1 — Clone and create a virtual environment
 
 ```bash
-git clone <your-repo-url>
-cd smart-city-aqi
-python -m venv venv
-source venv/bin/activate      # Windows: venv\Scripts\activate
+git clone https://github.com/sahibasikandar/Smart-City-AQI.git
+cd Smart-City-AQI
+python -m venv myenv
+myenv\Scripts\activate        # Windows
 pip install -r requirements.txt
 ```
 
 ### Step 2 — Configure Snowflake credentials
 
-Copy the example env file and fill in your own values:
+Create a `.env` file in the project root:
 
-```bash
-cp .env.example .env
-```
-
-`.env`:
 ```
 SNOWFLAKE_USER=your_username
 SNOWFLAKE_PASSWORD=your_password
 SNOWFLAKE_ACCOUNT=your_account_identifier      # e.g. abcd-xy12345
-SNOWFLAKE_WAREHOUSE=AQI_WH
+SNOWFLAKE_WAREHOUSE=COMPUTE_WH
 OPENAQ_API_KEY=your_openaq_api_key
 ```
 
-`.env` is never committed — it's already listed in `.gitignore`.
+`.env` is listed in `.gitignore` and is never committed.
 
 ### Step 3 — Create the Snowflake schema
 
-Run `sql/snowflake_schema.sql` once, either by pasting it into a Snowsight
-worksheet, or via SnowSQL:
+Run `snowflake_schema.sql` once in a Snowsight worksheet (or via SnowSQL).
+This creates the `SMART_CITY_AQI` database with `RAW`, `CLEAN`, and
+`ANALYTICS` schemas (Bronze / Silver / Gold layers).
+
+### Step 4 — Verify your connection (optional)
 
 ```bash
-snowsql -a <account> -u <user> -f sql/snowflake_schema.sql
+python test_connection.py
 ```
-
-This creates the `AQI_WH` warehouse and the `SMART_CITY_AQI` database with
-`RAW`, `CLEAN`, and `ANALYTICS` schemas.
 
 ---
 
 ## 4. Running each script
 
-Run these in **separate terminals**, in this order:
+Run these in this order:
 
-**1. Start the sensor simulator** (keeps running, streams fake readings every 10s):
+**1. Start the IoT sensor simulator** (streams fake readings into `RAW.IOT_READINGS`):
 ```bash
-python simulator/sensor_simulator.py
+python iot_simulator.py
 ```
 
-**2. Fetch real OpenAQ data** (run once, or add `--loop` to keep polling every 5 min):
+**2. Fetch real OpenAQ data** (saves to `openaq_readings.csv`):
 ```bash
-python openaq_fetcher/fetch_openaq.py
-python openaq_fetcher/fetch_openaq.py --loop
+python openaq_fetcher.py
 ```
 
-**3. Run the ETL pipeline** (moves RAW → CLEAN → ANALYTICS; run repeatedly or on a schedule):
+**3. Load the OpenAQ CSV into Snowflake** (`RAW.OPENAQ_RAW`):
 ```bash
-python etl/etl_pipeline.py
+python openaq_loader.py
 ```
 
-**4. Launch the dashboard:**
+**4. Run the ETL pipeline** (RAW → CLEAN.AQI_CLEAN → ANALYTICS.CITY_DAILY):
 ```bash
-streamlit run dashboard/dashboard.py
+python etl_pipeline.py
+```
+
+**5. Launch the dashboard:**
+```bash
+streamlit run dashboard.py
 ```
 Open the URL Streamlit prints (usually `http://localhost:8501`).
 
@@ -114,15 +112,25 @@ Open the URL Streamlit prints (usually `http://localhost:8501`).
 
 In Snowsight, run:
 ```sql
-SELECT COUNT(*) FROM SMART_CITY_AQI.RAW.SENSOR_READINGS_RAW;
+SELECT COUNT(*) FROM SMART_CITY_AQI.RAW.IOT_READINGS;
 SELECT COUNT(*) FROM SMART_CITY_AQI.RAW.OPENAQ_RAW;
-SELECT * FROM SMART_CITY_AQI.CLEAN.AQI_CLEAN ORDER BY RECORDED_AT DESC LIMIT 20;
-SELECT * FROM SMART_CITY_AQI.ANALYTICS.CITY_DAILY ORDER BY REPORT_DATE DESC;
+SELECT * FROM SMART_CITY_AQI.CLEAN.AQI_CLEAN ORDER BY recorded_at DESC LIMIT 20;
+SELECT * FROM SMART_CITY_AQI.ANALYTICS.CITY_DAILY ORDER BY report_date DESC;
 ```
 
 ---
 
-## 6. Tech stack
+## 6. Screenshots & demo
+
+See the `screenshots/` folder for:
+- `iot_simulator.jpeg`, `openaq_fetcher.jpeg`, `etl_pipeline.jpeg` — script runs
+- `snowflake_bronze.jpeg`, `snowflake_silver_gold.jpeg` — Snowflake data checks
+- `dashboard1.jpeg`, `dashboard2.jpeg`, `dashboard3.jpeg` — dashboard views
+- `Smart_Air_Quality_Project.mkv` — 5-minute demo recording
+
+---
+
+## 7. Tech stack
 
 - **Simulation:** Python (random/Gaussian sensor readings)
 - **Real data:** OpenAQ v3 API
