@@ -1,0 +1,31 @@
+# Environment / secrets - NEVER commit these
+.env
+*.env
+
+# Virtual environments
+venv/
+myenv/
+env/
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Generated data files (fetched fresh each run, no need to version them)
+openaq_readings.csv
+openaq_locations_raw.json
+*.csv
+*.log
+
+# Streamlit
+.streamlit/
+
+# IDE / editor
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db

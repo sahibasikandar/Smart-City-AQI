@@ -1,0 +1,6 @@
+pandas
+numpy
+requests
+snowflake-connector-python
+streamlit
+plotly
